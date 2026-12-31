@@ -424,7 +424,12 @@ function renderDashboard() {
 
     setText("periodCaption", `${periodName} · ${year === "ALL" ? "All years" : year}`);
     setText("selectedQuestionText", header || `Question ${number} (header not found)`);
-    setText("trendCaption", number === 7 ? "Yes / No responses" : "Poor · Fair · Excellent");
+    setText(
+        "trendCaption",
+        period === "ALL"
+            ? "Monthly response breakdown"
+            : `Monthly breakdown · Quarter ${period}`
+    );
     setText("totalLabel", "Valid answers");
     setText("totalResponses", validResponses);
 
@@ -523,8 +528,8 @@ function renderDashboard() {
             : `${positiveLabel} responses compared with the previous ${mode}`
     );
 
-    renderQuestionChart(number, counts, previousCounts);
-    renderRatingSummary(number, counts);
+    renderQuestionChart(number, records);
+    renderRatingSummary(number, counts, previousCounts);
 
     renderWrittenFeedback(records);
 }
@@ -551,51 +556,99 @@ function setText(id, value) {
     if (el) el.textContent = value;
 }
 
-function renderQuestionChart(number, counts, previousCounts) {
+function renderQuestionChart(number, records) {
     const options = questionOptions(number);
 
-    // Previous period FIRST (left), current period SECOND (right)
-    const datasets = [];
+    const monthNames = [
+        "January", "February", "March",
+        "April", "May", "June",
+        "July", "August", "September",
+        "October", "November", "December"
+    ];
 
-    if (previousCounts !== null) {
-        datasets.push({
-            label: "Previous period",
-            data: options.map(option => previousCounts[option.key] || 0),
-            backgroundColor: "#b8d9c5",
-            borderRadius: 7,
-            maxBarThickness: 58
-        });
-    }
+    // Determine which months to display
+    const selectedPeriod = periodValue();
 
-    datasets.push({
-        label: "Current period",
-        data: options.map(option => counts[option.key] || 0),
-        backgroundColor: "#168653",
-        borderRadius: 7,
-        maxBarThickness: 58
+    const months = selectedPeriod === "ALL"
+        ? Array.from({ length: 12 }, (_, i) => i)
+        : Array.from(
+            { length: 3 },
+            (_, i) => (Number(selectedPeriod) - 1) * 3 + i
+        );
+
+    // Count answers per month
+    const monthlyCounts = {};
+
+    options.forEach(option => {
+        monthlyCounts[option.key] = Array(12).fill(0);
     });
 
+    const header = getQuestionHeader(number);
+
+    records.forEach(record => {
+        const date = getTimestamp(record);
+        if (!date || !header) return;
+
+        const answer = normalizeAnswer(record[header], number);
+
+        if (
+            answer !== null &&
+            monthlyCounts[answer] !== undefined
+        ) {
+            monthlyCounts[answer][date.getMonth()]++;
+        }
+    });
+
+    // Dataset colors
+    const colors = number === 7
+        ? {
+            Yes: "#168653",
+            No: "#dc6b65"
+        }
+        : {
+            "3": "#168653",
+            "2": "#e5a63b",
+            "1": "#dc6b65"
+        };
+
+    const datasets = options.map(option => ({
+        label: option.label,
+
+        data: months.map(month =>
+            monthlyCounts[option.key][month]
+        ),
+
+        backgroundColor: colors[option.key],
+        borderRadius: 6,
+        maxBarThickness: 38
+    }));
+
+    // Display values above bars
     const valueLabelsPlugin = {
-        id: "alwaysVisibleValueLabels",
+        id: "monthlyValueLabels",
 
         afterDatasetsDraw(chart) {
             const ctx = chart.ctx;
 
             ctx.save();
-            ctx.font = "600 12px Arial, sans-serif";
+            ctx.font = "600 11px Arial, sans-serif";
             ctx.textAlign = "center";
             ctx.textBaseline = "bottom";
+            ctx.fillStyle = "#263b2e";
 
             chart.data.datasets.forEach((dataset, index) => {
                 chart.getDatasetMeta(index).data.forEach((bar, i) => {
-                    const position = bar.tooltipPosition();
+                    const value = dataset.data[i];
 
-                    ctx.fillStyle = "#263b2e";
-                    ctx.fillText(
-                        String(dataset.data[i] || 0),
-                        position.x,
-                        Math.max(14, position.y - 6)
-                    );
+                    if (value > 0) {
+                        const position = bar.tooltipPosition();
+
+                        ctx.fillText(
+                            String(value),
+                            position.x,
+                            Math.max(14, position.y - 5)
+                        );
+                    }
                 });
             });
 
@@ -607,7 +660,8 @@ function renderQuestionChart(number, counts, previousCounts) {
         type: "bar",
 
         data: {
-            labels: options.map(option => option.label),
+            labels: months.map(month => monthNames[month]),
+
             datasets
         },
 
@@ -618,12 +672,19 @@ function renderQuestionChart(number, counts, previousCounts) {
             maintainAspectRatio: false,
 
             layout: {
-                padding: { top: 22 }
+                padding: {
+                    top: 22
+                }
+            },
+
+            interaction: {
+                intersect: false,
+                mode: "index"
             },
 
             plugins: {
                 legend: {
-                    display: datasets.length > 1,
+                    display: true,
                     position: "bottom"
                 },
 
@@ -637,20 +698,25 @@ function renderQuestionChart(number, counts, previousCounts) {
 
             scales: {
                 x: {
-                    grid: { display: false }
+                    grid: {
+                        display: false
+                    }
                 },
 
                 y: {
                     beginAtZero: true,
-                    grace: "12%",
-                    ticks: { precision: 0 }
+                    grace: "15%",
+
+                    ticks: {
+                        precision: 0,
+                        stepSize: 1
+                    }
                 }
             }
         }
     });
 }
-
-function renderRatingSummary(number, counts) {
+function renderRatingSummary(number, counts, previousCounts) {
     const canvas = document.getElementById("questionChart");
     if (!canvas) return;
 
@@ -659,19 +725,30 @@ function renderRatingSummary(number, counts) {
     if (!summary) {
         summary = document.createElement("div");
         summary.id = "ratingSummary";
-        const chartContainer = canvas.parentElement;
-        chartContainer.insertAdjacentElement("afterend", summary);
+        canvas.parentElement.insertAdjacentElement("afterend", summary);
     }
 
     const total = totalAnswers(counts);
+    const previousTotal = previousCounts
+        ? totalAnswers(previousCounts)
+        : 0;
 
-    const excellent = number === 7
-        ? counts.Yes || 0
-        : counts["3"] || 0;
+    const positiveKey = number === 7 ? "Yes" : "3";
+    const rateLabel = number === 7 ? "Yes Rate" : "Excellency Rate";
 
-    const rate = total > 0
-        ? (excellent / total * 100).toFixed(2)
+    const currentPositive = counts[positiveKey] || 0;
+
+    const previousPositive = previousCounts
+        ? previousCounts[positiveKey] || 0
+        : 0;
+
+    const currentRate = total > 0
+        ? (currentPositive / total * 100).toFixed(2)
         : "0.00";
+
+    const previousRate = previousCounts && previousTotal > 0
+        ? (previousPositive / previousTotal * 100).toFixed(2)
+        : "—";
 
     const rows = number === 7
         ? [
@@ -679,33 +756,91 @@ function renderRatingSummary(number, counts) {
             ["No", counts.No || 0]
         ]
         : [
-            ["5", counts["3"] || 0],
-            ["3", counts["2"] || 0],
-            ["1", counts["1"] || 0]
+            ["5 · Excellent", counts["3"] || 0],
+            ["3 · Fair", counts["2"] || 0],
+            ["1 · Poor", counts["1"] || 0]
         ];
 
     summary.innerHTML = `
-    <div class="rating-summary">
-      <h3>Rating Summary</h3>
+        <div class="rating-summary">
+            <h3>Rating Summary</h3>
 
-      ${rows.map(([label, count]) => `
-        <div class="rating-summary-row">
-          <span>${label}:</span>
-          <strong>
-            ${count} ${count === 1 ? "response" : "responses"}
-          </strong>
+            ${rows.map(([label, count]) => `
+                <div class="rating-summary-row">
+                    <span>${label}:</span>
+                    <strong>
+                        ${count} ${count === 1 ? "response" : "responses"}
+                    </strong>
+                </div>
+            `).join("")}
+
+            <div class="rating-summary-rate">
+                <div>
+    <span>Previous ${rateLabel}</span>
+    <strong>${previousRate}${previousRate === "—" ? "" : "%"}</strong>
+</div>
+
+<div>
+    <span>${rateLabel}</span>
+    <strong>${currentRate}%</strong>
+</div>
+            </div>
         </div>
-      `).join("")}
-
-      <div class="rating-summary-rate">
-        ${number === 7 ? "Yes Rate" : "Excellency Rate"} = ${rate}%
-      </div>
-    </div>
-  `;
+    `;
 }
 function renderWrittenFeedback(records) {
-    renderFeedbackTable(records, getHeader("8."), "improvementTable", "improvementCount");
-    renderFeedbackTable(records, getHeader("9."), "commentTable", "commentCount");
+    const tbody = document.getElementById("improvementTable");
+    if (!tbody) return;
+
+    const q8Header = getHeader("8.");
+    const q9Header = getHeader("9.");
+
+    const feedback = records
+        .filter(record => {
+            const q8 = String(record[q8Header] ?? "").trim();
+            const q9 = String(record[q9Header] ?? "").trim();
+
+            return q8 || q9;
+        })
+        .sort((a, b) =>
+            (getTimestamp(b)?.getTime() || 0) -
+            (getTimestamp(a)?.getTime() || 0)
+        );
+
+    const totalEntries = feedback.length;
+
+    tbody.innerHTML = "";
+
+    if (!totalEntries) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="3">
+                    No written feedback for this reporting period.
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    feedback.forEach(record => {
+        const tr = document.createElement("tr");
+
+        const date = getTimestamp(record);
+
+        const values = [
+            date ? date.toLocaleDateString() : "",
+            record[q8Header] ?? "",
+            record[q9Header] ?? ""
+        ];
+
+        values.forEach(value => {
+            const td = document.createElement("td");
+            td.textContent = String(value).trim() || "—";
+            tr.appendChild(td);
+        });
+
+        tbody.appendChild(tr);
+    });
 }
 function renderFeedbackTable(records, header, tableId, countId) {
     const tbody = document.getElementById(tableId);
