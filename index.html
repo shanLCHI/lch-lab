@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#087443">
+    <link rel="icon" type="image/png" href="logo.png">
+    <title>Laboratory Customer Satisfaction Dashboard</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="script.js" defer></script>
+</head>
+
+<body>
+    <main class="dashboard">
+        <header class="topbar">
+            <div class="brand">
+                <div class="brand-mark" aria-hidden="true"><img src="logo.png" alt="LCHI Logo"></div>
+                <div>
+                    <p class="eyebrow">QUALITY ASSURANCE · CUSTOMER EXPERIENCE</p>
+                    <h1>Laboratory Satisfaction</h1>
+                    <p class="subtitle">Customer feedback and service performance monitoring</p>
+                </div>
+            </div>
+            <button class="refresh-btn" id="refreshBtn" type="button" onclick="loadDashboard()">
+                <span aria-hidden="true">↻</span> Refresh data
+            </button>
+        </header>
+
+        <section class="filter-bar" aria-label="Reporting filters">
+            <div class="filter-heading">
+                <span class="filter-icon" aria-hidden="true">⌕</span>
+                <div>
+                    <strong>Reporting period</strong>
+                    <small>Choose a year and quarter to review</small>
+                </div>
+            </div>
+
+            <label>Year
+                <select id="yearFilter" onchange="renderDashboard()">
+                    <option value="ALL">All years</option>
+                </select>
+            </label>
+
+            <label>Quarter
+                <select id="periodFilter" onchange="renderDashboard()">
+                    <option value="ALL">All quarters</option>
+                    <option value="1">Quarter 1 (Jan – Mar)</option>
+                    <option value="2">Quarter 2 (Apr – Jun)</option>
+                    <option value="3">Quarter 3 (Jul – Sep)</option>
+                    <option value="4">Quarter 4 (Oct – Dec)</option>
+                </select>
+            </label>
+
+            <div class="updated" id="lastUpdated">Waiting for data…</div>
+        </section>
+
+        <section class="section-heading">
+            <div>
+                <p class="eyebrow">AT A GLANCE</p>
+                <h2>Performance overview</h2>
+            </div>
+            <span class="period-chip" id="periodCaption">All available periods</span>
+        </section>
+
+        <section class="stats" id="questionStats">
+            <article class="stat-card stat-primary">
+                <div class="stat-top"><span id="totalLabel">Valid answers</span><span class="stat-icon">▤</span></div>
+                <strong class="stat-value" id="totalResponses">0</strong>
+                <small id="responseComparison">Period comparison</small>
+            </article>
+            <article class="stat-card">
+                <div class="stat-top"><span id="option1Label">Excellent (3)</span><span class="stat-icon green">★</span>
+                </div>
+                <strong class="stat-value" id="option1Count">0</strong><small id="option1Share">0% of responses</small>
+            </article>
+            <article class="stat-card">
+                <div class="stat-top"><span id="option2Label">Fair (2)</span><span class="stat-icon amber">●</span>
+                </div>
+                <strong class="stat-value" id="option2Count">0</strong><small id="option2Share">0% of responses</small>
+            </article>
+            <article class="stat-card">
+                <div class="stat-top"><span id="option3Label">Poor (1)</span><span class="stat-icon red">●</span></div>
+                <strong class="stat-value" id="option3Count">0</strong><small id="option3Share">0% of responses</small>
+            </article>
+            <article class="stat-card">
+                <div class="stat-top"><span>Response rate</span><span class="stat-icon green">↗</span></div>
+                <strong class="stat-value" id="responseRate">0%</strong><small>Valid answers to selected
+                    question</small>
+            </article>
+        </section>
+
+        <section class="section-heading chart-heading">
+            <div>
+                <p class="eyebrow">SURVEY RESULTS</p>
+                <h2>Question response breakdown</h2>
+            </div>
+            <span class="comparison-note" id="trendCaption">Select a question to view its results</span>
+        </section>
+        <section class="panel trend-panel">
+            <div class="question-toolbar question-navigation">
+                <button type="button" id="previousQuestionBtn" class="question-nav-btn" aria-label="Previous question">
+                    &#10094;
+                </button>
+
+                <div class="question-nav-info">
+                    <span class="question-nav-caption">SURVEY QUESTION</span>
+                    <strong id="questionNavLabel">Question 1 of 7</strong>
+                </div>
+
+                <button type="button" id="nextQuestionBtn" class="question-nav-btn" aria-label="Next question">
+                    &#10095;
+                </button>
+
+                <!-- Retained for compatibility with your existing JavaScript -->
+                <select id="questionFilter" hidden>
+                    <option value="1">Question 1</option>
+                    <option value="2">Question 2</option>
+                    <option value="3">Question 3</option>
+                    <option value="4">Question 4</option>
+                    <option value="5">Question 5</option>
+                    <option value="6">Question 6</option>
+                    <option value="7">Question 7</option>
+                </select>
+            </div>
+            <div class="panel-heading">
+                <div>
+                    <h3 id="selectedQuestionText">Survey question</h3>
+                    <p id="trendDescription">Number of respondents for each answer</p>
+                </div>
+                <div class="legend"><span></span> Respondent count</div>
+            </div>
+            <div class="chart-area trend-chart-area"><canvas id="questionChart"></canvas></div>
+            <div class="period-comparison">
+                <div><span>Selected period responses</span><strong id="currentPeriodCount">0</strong></div>
+                <div><span>Previous period responses</span><strong id="previousPeriodCount">—</strong></div>
+                <div><span>Difference</span><strong id="periodDifference">—</strong></div>
+            </div>
+        </section>
+
+        <section class="panel feedback-panel">
+            <div class="panel-heading feedback-heading">
+                <div>
+                    <p class="eyebrow">QUESTION 8</p>
+                    <h3>Service-related improvement recommendations</h3>
+                    <p>Suggestions submitted by respondents</p>
+                </div>
+                <span class="feedback-count" id="improvementCount">0 entries</span>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Recommended improvement</th>
+                        </tr>
+                    </thead>
+                    <tbody id="improvementTable">
+                        <tr>
+                            <td colspan="2">Loading feedback…</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        <section class="panel feedback-panel">
+            <div class="panel-heading feedback-heading">
+                <div>
+                    <p class="eyebrow">QUESTION 9</p>
+                    <h3>Other questions or comments</h3>
+                    <p>Additional feedback submitted by respondents</p>
+                </div>
+                <span class="feedback-count" id="commentCount">0 entries</span>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Other questions or comments</th>
+                        </tr>
+                    </thead>
+                    <tbody id="commentTable">
+                        <tr>
+                            <td colspan="2">Loading feedback…</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        <p id="statusMessage" class="status" role="status">Connecting to survey data…</p>
+        <footer>Laboratory Customer Satisfaction Monitoring <span>·</span> Internal quality monitoring</footer>
+    </main>
+</body>
+
+</html>
